@@ -28,14 +28,18 @@ function processOrderFromRow(sheet, rowNumber) {
     let orderItems = [];
     for (let i = 2; i < headers.length; i++) {
       if (rowData[i] !== "" && rowData[i] !== null && headers[i] !== 'Anmerkung') {
-        orderItems.push({ menge: rowData[i], artikel: headers[i] });
+        // Einfaches Mapping anstelle einer Zuordnungstabelle
+        const artikel = mapArtikel(headers[i]);
+        if (artikel) {
+          orderItems.push({ menge: rowData[i], artikel: artikel });
+        }
       }
     }
     const anmerkungRoh = rowData[headers.indexOf('Anmerkung')];
 
-    // 1. KI-Aufruf: HTML-Tabelle generieren
-    const orderTableHtml = generateOrderTable(orderItems);
-    Logger.log("HTML-Tabelle von Gemini erhalten.");
+    // Ersetze KI-Aufruf durch lokalen Table-Builder
+    const orderTableHtml = buildOrderTableHtml(orderItems);
+    Logger.log("HTML-Tabelle erstellt.");
 
     // 2. KI-Aufruf: Anmerkungen umformulieren (nur wenn vorhanden)
     let anmerkungHtml = "";
@@ -68,7 +72,6 @@ function processOrderFromRow(sheet, rowNumber) {
       { htmlBody: finalEmailHtml }
     );
     //draft.getMessage().addLabel(label);
-2,5
     Logger.log(`ERFOLG: Gmail-Entwurf wurde erstellt.`);
     
   } catch (err) {
@@ -95,43 +98,6 @@ function callGemini(prompt) {
   }
 }
 
-// Neue Funktion nur für die Tabelle
-function generateOrderTable(items) {
-  const itemList = items.map(item => `- ${item.menge} ${item.artikel}`).join('\n');
-
-  const prompt = `
-    Deine Aufgabe ist es, aus einer Liste von Bestellposten eine HTML-Tabelle zu erstellen.
-    Gib AUSSCHLIESSLICH den reinen HTML-Code für die Tabelle zurück, ohne Markdown-Formatierung wie \`\`\`html und ohne einleitende Sätze.
-    Die Tabelle muss einen Rahmen haben (border="1") und die Spalten "Menge" und "Beschreibung".
-    
-    **Zuordnungstabelle:**
-    - helles, bier, gelb → Hofmann Helles 0,5 L
-    - weizen → Hofmann Weizen 0,5 L
-    - pils → Hofmann Pils 0,333 L
-    - cola 0,5 → Cola 0,5 L
-    - cola 1 -> Cola 1,0 L
-    - silber → Franken Brunnen Silber 0,5 L
-    - spezi, spezii → Franken Brunnen Spezi 0,5 L
-    - raspa → Franken Brunnen Raspa 0,5 L
-    - tee → Franken Brunnen Tee ole
-    - iso, isosport → Iso Sport
-    - alkoholfrei → Schneider Tab3 alkfrei 0,5 L
-    - radler → Hofmann Radler 0,5 L
-    - blau → Franken Brunnen Wasser spritzig
-    - grün → Franken Brunnen Wasser medium
-
-    **HIER SIND DIE BESTELLPOSTEN:**
-    ${itemList}
-  `;
-  
-  let html = callGemini(prompt);
-  
-  // NEUE ZEILE: Bereinigt die Ausgabe des LLM von Markdown-Code-Blöcken.
-  html = html.replace(/```html|```/g, '').trim();
-  
-  return html;
-}
-
 // Neue Funktion nur für die Anmerkungen
 function rewriteNote(note) {
   const prompt = `
@@ -142,4 +108,42 @@ function rewriteNote(note) {
     "${note}"
   `;
   return callGemini(prompt);
+}
+
+// Neue Funktion für das Mapping
+function mapArtikel(header) {
+  const mapping = {
+    "Helles": "Hofmann Helles 0,5 L",
+    "Pils": "Hofmann Pils 0,333 L",
+    "Silber": "Franken Brunnen Silber 0,5 L",
+    "Radler": "Hofmann Radler 0,5 L",
+    "Weizen": "Hofmann Weizen 0,5 L",
+    "Cola 0,5": "Cola 0,5 L",
+    "Cola 1": "Cola 1,0 L",
+    "Wasser blau": "Franken Brunnen Wasser spritzig",
+    "Wasser grün": "Franken Brunnen Wasser medium",
+    "Raspa": "Franken Brunnen Raspa 0,5 L",
+    "Iso": "Iso Sport",
+    "Tee-ole": "Franken Brunnen Tee ole",
+    "Spezi": "Franken Brunnen Spezi 0,5 L",
+    // ... weitere Zuordnungen ...
+  };
+  return mapping[header] || null; // Gibt null zurück, wenn kein Mapping vorhanden ist
+}
+
+// Neuer Helper: baut eine einfache HTML-Tabelle aus den Items
+function buildOrderTableHtml(items) {
+  if (!items || items.length === 0) return '<p><i>Keine Artikel bestellt.</i></p>';
+  const rows = items.map(it => `<tr><td>${escapeHtml(it.menge)}</td><td>${escapeHtml(it.artikel)}</td></tr>`).join('');
+  return `<table border="1" cellpadding="4" cellspacing="0"><thead><tr><th>Menge</th><th>Beschreibung</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+// Kleiner HTML-Escape-Helper
+function escapeHtml(text) {
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
